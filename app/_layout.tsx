@@ -1,56 +1,50 @@
-import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
+import * as Location from 'expo-location';
+import { Stack } from 'expo-router';
+import * as TaskManager from 'expo-task-manager';
 import { useEffect } from 'react';
-import 'react-native-reanimated';
 
-import { useColorScheme } from '@/components/useColorScheme';
+const BACKGROUND_LOCATION_TASK = 'background-delivery-location-task';
 
-export {
-  // Catch any errors thrown by the Layout component.
-  ErrorBoundary,
-} from 'expo-router';
-
-export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
-  initialRouteName: '(tabs)',
-};
-
-// Prevent the splash screen from auto-hiding before asset loading is complete.
-SplashScreen.preventAutoHideAsync();
+// Task registrada fora do componente para rodar em segundo plano
+TaskManager.defineTask(BACKGROUND_LOCATION_TASK, ({ data, error }: any) => {
+  if (error) {
+    console.error('Erro na task de localização em background:', error);
+    return;
+  }
+  if (data) {
+    const { locations } = data;
+    // Aqui você enviaria a localização para a sua API / Banco de dados
+    console.log('Localização recebida em Background:', locations[0].coords);
+  }
+});
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
-  });
-
-  // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
-    if (error) throw error;
-  }, [error]);
+    const startBackgroundTracking = async () => {
+      const { status: foreground } = await Location.requestForegroundPermissionsAsync();
+      if (foreground !== 'granted') return;
 
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
+      const { status: background } = await Location.requestBackgroundPermissionsAsync();
+      if (background === 'granted') {
+        await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
+          accuracy: Location.Accuracy.Balanced,
+          timeInterval: 10000, // 10 segundos
+          distanceInterval: 10, // 10 metros
+          foregroundService: {
+            notificationTitle: "Rastreamento Ativo",
+            notificationBody: "Sua rota de entrega está sendo monitorada.",
+          },
+        });
+      }
+    };
 
-  if (!loaded) {
-    return null;
-  }
-
-  return <RootLayoutNav />;
-}
-
-function RootLayoutNav() {
-  const colorScheme = useColorScheme();
+    startBackgroundTracking();
+  }, []);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
-      </Stack>
-    </ThemeProvider>
+    <Stack>
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="detalhes" options={{ presentation: 'modal', title: 'Detalhes da Carga' }} />
+    </Stack>
   );
 }
